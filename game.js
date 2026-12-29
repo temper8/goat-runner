@@ -435,13 +435,13 @@
     ctx.fill();
 
     // геометрия снега: сплошная шапка до уровня edge + веер «плюшек»
-    const edge = yBot - hh * 0.66;
+    const edge = yBot - hh * 0.90;
     const clumps = [
-      [-0.80, 0.09, 0.15],
-      [-0.42, 0.13, 0.17],
-      [-0.02, 0.14, 0.18],
-      [0.38, 0.13, 0.17],
-      [0.80, 0.08, 0.15],
+      [-0.76, 0.05, 0.11],
+      [-0.38, 0.07, 0.125],
+      [ 0.00, 0.08, 0.135],
+      [ 0.38, 0.07, 0.125],
+      [ 0.76, 0.04, 0.11],
     ];
 
     // тень под снегом — тот же веер, чуть ниже
@@ -449,16 +449,16 @@
     for (let i = 0; i < clumps.length; i++) {
       const c = clumps[i];
       ctx.beginPath();
-      ctx.arc(x + half * c[0], edge + hh * c[1] + hh * 0.07, half * c[2], 0, Math.PI * 2);
+      ctx.arc(x + half * c[0], edge + hh * c[1] + hh * 0.06, half * c[2], 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // сама шапка от вершины до кромки
+    // сама шапка от вершины до кромки (повторяет склоны яруса, не шире их)
     ctx.fillStyle = col.snow;
     ctx.beginPath();
     ctx.moveTo(x, yTop - hh * 0.04);
-    ctx.lineTo(x + half * 0.95, edge + hh * 0.05);
-    ctx.lineTo(x - half * 0.95, edge + hh * 0.05);
+    ctx.lineTo(x + half * 0.74, edge + hh * 0.04);
+    ctx.lineTo(x - half * 0.74, edge + hh * 0.04);
     ctx.closePath();
     ctx.fill();
 
@@ -892,7 +892,7 @@
 
     if (game.mode === 'ready') {
       // подложка, чтобы текст читался на фоне ёлок
-      rr(ctx, cx - 335, 82, 670, 196, 20);
+      rr(ctx, cx - 340, 54, 680, 252, 22);
       ctx.fillStyle = 'rgba(8, 14, 30, 0.62)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(190, 214, 255, 0.16)';
@@ -902,18 +902,28 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      ctx.fillStyle = '#eef6ff';
-      ctx.font = 'bold 46px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Козлёнок-раннер', cx, 128);
+      // новогодний заголовок и год
+      ctx.fillStyle = '#fff3d6';
+      ctx.font = 'bold 42px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('С Новым Годом!', cx, 100);
 
-      ctx.fillStyle = 'rgba(206, 226, 255, 0.82)';
-      ctx.font = '20px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 182);
+      ctx.fillStyle = '#ffd583';
+      ctx.font = 'bold 52px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('2027', cx, 158);
+
+      // название игры и правило
+      ctx.fillStyle = '#cfe6ff';
+      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Козлёнок-раннер', cx, 208);
+
+      ctx.fillStyle = 'rgba(206, 226, 255, 0.8)';
+      ctx.font = '17px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 238);
 
       ctx.globalAlpha = pulse(now);
       ctx.fillStyle = '#cfe6ff';
-      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Пробел или клик — начать', cx, 242);
+      ctx.font = 'bold 22px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Пробел или клик — начать', cx, 276);
       ctx.globalAlpha = 1;
       return;
     }
