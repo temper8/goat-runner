@@ -887,12 +887,36 @@
     return 0.5 + 0.5 * Math.sin(now / 320);
   }
 
+  /**
+   * Новогодняя надпись по центру верха игрового поля:
+   * «С Новым Годом!» тёплым белым и год золотым — два цвета в одной строке.
+   */
+  function drawGreeting() {
+    const parts = [
+      { text: 'С Новым Годом! ', color: '#fff3d6' },
+      { text: '2027', color: '#ffd583' },
+    ];
+    ctx.font = 'bold 22px "Segoe UI", system-ui, Arial, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    let total = 0;
+    for (let i = 0; i < parts.length; i++) total += ctx.measureText(parts[i].text).width;
+
+    let x = W / 2 - total / 2;
+    for (let i = 0; i < parts.length; i++) {
+      ctx.fillStyle = parts[i].color;
+      ctx.fillText(parts[i].text, x, 34);
+      x += ctx.measureText(parts[i].text).width;
+    }
+  }
+
   function drawOverlay(now) {
     const cx = W / 2;
 
     if (game.mode === 'ready') {
       // подложка, чтобы текст читался на фоне ёлок
-      rr(ctx, cx - 340, 54, 680, 252, 22);
+      rr(ctx, cx - 340, 92, 680, 200, 22);
       ctx.fillStyle = 'rgba(8, 14, 30, 0.62)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(190, 214, 255, 0.16)';
@@ -902,28 +926,18 @@
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // новогодний заголовок и год
-      ctx.fillStyle = '#fff3d6';
-      ctx.font = 'bold 42px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('С Новым Годом!', cx, 100);
+      ctx.fillStyle = '#eef6ff';
+      ctx.font = 'bold 44px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Козлёнок-раннер', cx, 138);
 
-      ctx.fillStyle = '#ffd583';
-      ctx.font = 'bold 52px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('2027', cx, 158);
-
-      // название игры и правило
-      ctx.fillStyle = '#cfe6ff';
-      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Козлёнок-раннер', cx, 208);
-
-      ctx.fillStyle = 'rgba(206, 226, 255, 0.8)';
-      ctx.font = '17px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 238);
+      ctx.fillStyle = 'rgba(206, 226, 255, 0.82)';
+      ctx.font = '19px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 190);
 
       ctx.globalAlpha = pulse(now);
       ctx.fillStyle = '#cfe6ff';
-      ctx.font = 'bold 22px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Пробел или клик — начать', cx, 276);
+      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Пробел или клик — начать', cx, 246);
       ctx.globalAlpha = 1;
       return;
     }
@@ -997,6 +1011,7 @@
     ctx.restore();
 
     drawHud();
+    drawGreeting();
     drawOverlay(now);
   }
 
