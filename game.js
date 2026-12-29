@@ -15,8 +15,9 @@
 (function () {
   // ---------- Геометрия кадра (логические пиксели, не зависят от окна) ----------
   const W = 960;
-  const H = 400;
-  const GROUND_Y = 340; // линия снега: ниже неё — «земля»
+  const H = 540;
+  // земля привязана к высоте кадра (470 при H = 540), чтобы менять пропорции было просто
+  const GROUND_Y = Math.round(H * 0.87);
 
   // ---------- Физика и баланс ----------
   const GRAVITY = 2600;       // px/с²
@@ -75,9 +76,9 @@
 
   // ---------- Фон: звёзды, холмы, ёлочки, сугробы-бугорки, снежинки ----------
   const STARS = [];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < 90; i++) {
     STARS.push({
-      x: rand(0, W), y: rand(6, 255),
+      x: rand(0, W), y: rand(6, GROUND_Y * 0.8),
       r: rand(0.6, 1.7), a: rand(0.35, 0.95),
       ph: rand(0, Math.PI * 2), sp: rand(0.6, 2.2),
     });
@@ -130,7 +131,7 @@
 
   // Снежинки: слой задаёт, насколько сильно на них влияет прокрутка мира
   const SNOW = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 120; i++) {
     SNOW.push({
       x: rand(0, W), y: rand(0, H),
       r: rand(0.9, 2.4),
@@ -350,8 +351,8 @@
    * на градиент неба. Вырез смещён вправо-вверх — серп толще снизу-слева.
    */
   function drawMoon() {
-    const mx = 858;
-    const my = 86;
+    const mx = W - 102;
+    const my = Math.round(H * 0.2);
     const R = 30;        // радиус видимого диска
     const ox = 13;       // сдвиг выреза
     const oy = -6;
@@ -915,8 +916,9 @@
     const cx = W / 2;
 
     if (game.mode === 'ready') {
-      // подложка, чтобы текст читался на фоне ёлок
-      rr(ctx, cx - 340, 92, 680, 200, 22);
+      // подложка, чтобы текст читался на фоне ёлок; верх панели — от высоты кадра
+      const py = Math.round(H * 0.258);
+      rr(ctx, cx - 340, py, 680, 200, 22);
       ctx.fillStyle = 'rgba(8, 14, 30, 0.62)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(190, 214, 255, 0.16)';
@@ -928,16 +930,16 @@
 
       ctx.fillStyle = '#eef6ff';
       ctx.font = 'bold 44px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Козлёнок-раннер', cx, 138);
+      ctx.fillText('Козлёнок-раннер', cx, py + 46);
 
       ctx.fillStyle = 'rgba(206, 226, 255, 0.82)';
       ctx.font = '19px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 190);
+      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, py + 98);
 
       ctx.globalAlpha = pulse(now);
       ctx.fillStyle = '#cfe6ff';
       ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Пробел или клик — начать', cx, 246);
+      ctx.fillText('Пробел или клик — начать', cx, py + 154);
       ctx.globalAlpha = 1;
       return;
     }

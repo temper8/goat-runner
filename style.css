@@ -41,7 +41,7 @@ canvas#game {
   display: block;
   width: 100%;
   height: auto;
-  aspect-ratio: 960 / 400;
+  aspect-ratio: 960 / 540;
   border-radius: 14px;
   background: #0a1030; /* цвет ночного неба до первой отрисовки */
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
