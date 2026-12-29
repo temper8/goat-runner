@@ -1,19 +1,22 @@
 'use strict';
 
 /**
- * Черепашка-раннер — бесконечный сайд-скроллер на Canvas 2D.
+ * Козлёнок-раннер — бесконечный сайд-скроллер на Canvas 2D в зимнюю ночь.
  * Без сборки и внешних зависимостей: достаточно открыть index.html.
  *
  * Логика разбита на три части:
  *   update(dt) — физика и правила, вызывается с фиксированным шагом STEP;
  *   draw()     — отрисовка текущего состояния;
  *   ввод       — клавиатура / мышь / тап, только меняет состояние игры.
+ *
+ * Сцена: ночное небо со звёздами и луной, заснеженные холмы и ёлочки на фоне,
+ * снегопад. Козлёнок бежит по снегу и прыгает через сугробы и льдышки.
  */
 (function () {
   // ---------- Геометрия кадра (логические пиксели, не зависят от окна) ----------
   const W = 960;
   const H = 400;
-  const GROUND_Y = 340; // линия земли: ниже неё — «песок»
+  const GROUND_Y = 340; // линия снега: ниже неё — «земля»
 
   // ---------- Физика и баланс ----------
   const GRAVITY = 2600;       // px/с²
@@ -22,10 +25,10 @@
   const SPEED_MAX = 760;      // предельная скорость, px/с
   const SPEED_GROWTH = 0.018; // прирост скорости на пиксель дистанции
   const STEP = 1 / 120;       // фиксированный шаг физики, с
-  const PLAYER_X = 150;       // экранная позиция черепашки по X
+  const PLAYER_X = 150;       // экранная позиция козлёнка по X
   const PLAYER_W = 44;        // ширина хитбокса
   const PLAYER_H = 40;        // высота хитбокса
-  const STORAGE_KEY = 'turtle-runner-best';
+  const STORAGE_KEY = 'goat-runner-best';
 
   // ---------- Служебные помощники ----------
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -70,11 +73,14 @@
   setupCanvas();
   window.addEventListener('resize', setupCanvas);
 
-  // ---------- Фон: облака, холмы, камушки (генерируются один раз) ----------
-  const CLOUD_SPAN = 1500;
-  const CLOUDS = [];
-  for (let i = 0; i < 6; i++) {
-    CLOUDS.push({ x: rand(0, CLOUD_SPAN), y: rand(84, 164), s: rand(0.7, 1.35) });
+  // ---------- Фон: звёзды, холмы, ёлочки, сугробы-бугорки, снежинки ----------
+  const STARS = [];
+  for (let i = 0; i < 70; i++) {
+    STARS.push({
+      x: rand(0, W), y: rand(6, 255),
+      r: rand(0.6, 1.7), a: rand(0.35, 0.95),
+      ph: rand(0, Math.PI * 2), sp: rand(0.6, 2.2),
+    });
   }
 
   const HILL_FAR_SPAN = 1600;
@@ -89,16 +95,57 @@
     HILLS_NEAR.push({ x: (i / 6) * HILL_NEAR_SPAN + rand(0, 90), r: rand(60, 110) });
   }
 
+  // Ёлочки — только фон, через них не прыгаем
+  const FIR_FAR_SPAN = 1500;
+  const FIRS_FAR = [];
+  for (let i = 0; i < 7; i++) {
+    FIRS_FAR.push({ x: (i / 7) * FIR_FAR_SPAN + rand(0, 90), s: rand(0.55, 0.9) });
+  }
+
+  const FIR_NEAR_SPAN = 1150;
+  const FIRS_NEAR = [];
+  for (let i = 0; i < 6; i++) {
+    FIRS_NEAR.push({
+      x: (i / 6) * FIR_NEAR_SPAN + rand(0, 80),
+      s: rand(0.85, 1.25),
+      lights: Math.random() < 0.6, // на части ближних ёлок — огоньки
+    });
+  }
+
+  // Снежные бугорки на земле (движутся вместе с миром)
   const MARK_SPAN = 1000;
   const MARKS = [];
-  for (let i = 0; i < 18; i++) {
-    MARKS.push({ x: rand(0, MARK_SPAN), y: rand(6, H - GROUND_Y - 14), w: rand(6, 24) });
+  for (let i = 0; i < 16; i++) {
+    MARKS.push({ x: rand(0, MARK_SPAN), y: rand(4, H - GROUND_Y - 16), w: rand(5, 16) });
+  }
+
+  // Блёстки на снегу (мерцают)
+  const GLITTER = [];
+  for (let i = 0; i < 26; i++) {
+    GLITTER.push({
+      x: rand(0, MARK_SPAN), y: rand(GROUND_Y + 8, H - 6),
+      r: rand(0.9, 1.6), ph: rand(0, Math.PI * 2), sp: rand(1.2, 3),
+    });
+  }
+
+  // Снежинки: слой задаёт, насколько сильно на них влияет прокрутка мира
+  const SNOW = [];
+  for (let i = 0; i < 90; i++) {
+    SNOW.push({
+      x: rand(0, W), y: rand(0, H),
+      r: rand(0.9, 2.4),
+      vy: rand(18, 46),
+      drift: rand(4, 14),
+      layer: rand(0.25, 1),
+      a: rand(0.35, 0.85),
+    });
   }
 
   // ---------- Состояние игры ----------
   const game = {
     mode: 'ready',      // ready | playing | paused | gameover
     dist: 0,            // пройденная дистанция, px (она же двигает фон)
+    time: 0,            // время в секундах — для мерцания звёзд и блёсток
     speed: SPEED_BASE,
     score: 0,
     best: loadBest(),
@@ -139,10 +186,7 @@
     game.mode = 'gameover';
     game.shake = 1;
     game.restartDelay = 0.4;
-    if (game.score > game.best) {
-      game.best = game.score;
-      saveBest(game.best);
-    }
+    saveBest(game.best);
   }
 
   function togglePause() {
@@ -176,10 +220,10 @@
 
     const r = Math.random();
     let o;
-    if (r < 0.42) o = { type: 'cactus', w: 20, h: 38 };
-    else if (r < 0.72) o = { type: 'cactus', w: 30, h: 58 };
-    else if (r < 0.88) o = { type: 'cactus', w: 46, h: 42 };
-    else o = { type: 'rock', w: 46, h: 27 };
+    if (r < 0.30) o = { type: 'ice', w: 22, h: 40 };        // льдышка-осколок
+    else if (r < 0.56) o = { type: 'ice', w: 30, h: 58 };   // высокая льдина
+    else if (r < 0.80) o = { type: 'drift', w: 54, h: 34 }; // большой сугроб
+    else o = { type: 'drift', w: 40, h: 24 };               // маленький сугроб
 
     o.x = W + 40;
     game.obstacles.push(o);
@@ -207,9 +251,23 @@
     return false;
   }
 
+  // ---------- Снегопад ----------
+  function updateSnow(dt) {
+    for (let i = 0; i < SNOW.length; i++) {
+      const f = SNOW[i];
+      f.y += f.vy * dt;
+      f.x -= (f.drift + view.scrollSpeed * f.layer * 0.45) * dt;
+      if (f.y > H + 6) { f.y = -6; f.x = rand(0, W); }
+      if (f.x < -8) f.x += W + 16;
+    }
+  }
+
   // ---------- Обновление состояния (фиксированный шаг) ----------
   function update(dt) {
     if (game.mode === 'paused') return;
+
+    game.time += dt;
+    updateSnow(dt);
 
     if (game.mode === 'gameover') {
       game.shake = Math.max(0, game.shake - dt * 5);
@@ -219,7 +277,7 @@
 
     const p = game.player;
 
-    // Скорость прокрутки: на экране ожидания черепашка «бежит» спокойнее.
+    // Скорость прокрутки: на экране ожидания козлёнок «бежит» спокойнее.
     view.scrollSpeed = game.mode === 'playing' ? game.speed : SPEED_BASE * 0.6;
     game.dist += view.scrollSpeed * dt;
 
@@ -232,7 +290,7 @@
       p.onGround = true;
     }
 
-    // Фаза бега привязана к скорости, чтобы лапы не «плыли».
+    // Фаза бега привязана к скорости, чтобы ноги не «плыли».
     if (p.onGround) p.phase += dt * view.scrollSpeed / 32;
 
     if (game.mode !== 'playing') {
@@ -243,6 +301,8 @@
     // Разгон по дистанции и счёт.
     game.speed = Math.min(SPEED_MAX, SPEED_BASE + game.dist * SPEED_GROWTH);
     game.score = Math.floor(game.dist / 10);
+    // Рекорд обновляем на лету, чтобы HUD не показывал «Рекорд 0» во время забега.
+    if (game.score > game.best) game.best = game.score;
 
     // Препятствия едут справа налево вместе с миром.
     for (let i = 0; i < game.obstacles.length; i++) {
@@ -259,48 +319,74 @@
     if (checkCollision()) gameOver();
   }
 
-  // ---------- Отрисовка ----------
+  // ---------- Отрисовка: небо, звёзды, луна ----------
   function drawSky() {
     const g = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
-    g.addColorStop(0, '#9fd0ee');
-    g.addColorStop(0.6, '#cbe8fb');
-    g.addColorStop(1, '#eaf7ff');
+    g.addColorStop(0, '#070c24');
+    g.addColorStop(0.45, '#152549');
+    g.addColorStop(0.8, '#2a477a');
+    g.addColorStop(1, '#486d9d');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, GROUND_Y);
 
-    // солнце
-    ctx.beginPath();
-    ctx.arc(W - 150, 82, 38, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 248, 200, 0.9)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(W - 150, 82, 56, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 248, 200, 0.22)';
-    ctx.fill();
-  }
-
-  function drawClouds() {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-    for (let i = 0; i < CLOUDS.length; i++) {
-      const c = CLOUDS[i];
-      let x = c.x - game.dist * 0.15;
-      x = ((x % CLOUD_SPAN) + CLOUD_SPAN) % CLOUD_SPAN;
-      for (let k = 0; k < 2; k++) {
-        const cx = x - k * CLOUD_SPAN;
-        if (cx < -200 || cx > W + 200) continue;
-        const s = c.s;
-        // три круга + плоское основание — облако не выглядит «пузырём»
-        ctx.beginPath();
-        ctx.arc(cx, c.y, 20 * s, 0, Math.PI * 2);
-        ctx.arc(cx + 26 * s, c.y + 5 * s, 16 * s, 0, Math.PI * 2);
-        ctx.arc(cx - 23 * s, c.y + 7 * s, 13 * s, 0, Math.PI * 2);
-        ctx.fill();
-        rr(ctx, cx - 30 * s, c.y + 6 * s, 68 * s, 12 * s, 6 * s);
-        ctx.fill();
-      }
+    // звёзды мерцают с разными фазой и скоростью
+    for (let i = 0; i < STARS.length; i++) {
+      const s = STARS[i];
+      const tw = 0.45 + 0.55 * Math.abs(Math.sin(game.time * s.sp + s.ph));
+      ctx.globalAlpha = s.a * tw;
+      ctx.fillStyle = '#e9f1ff';
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.globalAlpha = 1;
+
+    drawMoon();
   }
 
+  /**
+   * Месяц (не полная луна). Строится как путь из двух дуг: большой диск минус
+   * смещённый диск-вырез, поэтому не требует составных операций и точно ложится
+   * на градиент неба. Вырез смещён вправо-вверх — серп толще снизу-слева.
+   */
+  function drawMoon() {
+    const mx = 858;
+    const my = 86;
+    const R = 30;        // радиус видимого диска
+    const ox = 13;       // сдвиг выреза
+    const oy = -6;
+    const R2 = 30;       // радиус выреза
+
+    const d = Math.hypot(ox, oy);
+    const phi = Math.atan2(oy, ox);
+    // расстояние от центра диска до общей хорды и углы пересечения окружностей
+    const a = (R * R - R2 * R2 + d * d) / (2 * d);
+    const alpha = Math.acos(clamp(a / R, -1, 1));
+    const beta = Math.acos(clamp((d - a) / R2, -1, 1));
+
+    // ореол вокруг месяца
+    ctx.beginPath();
+    ctx.arc(mx - ox * 0.4, my - oy * 0.4, 64, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(190, 214, 255, 0.07)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx - ox * 0.4, my - oy * 0.4, 46, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(205, 224, 255, 0.11)';
+    ctx.fill();
+
+    // сам серп: внешняя дуга диска + внутренняя дуга выреза
+    ctx.beginPath();
+    ctx.arc(mx, my, R, phi + alpha, phi - alpha + Math.PI * 2, false);
+    ctx.arc(mx + ox, my + oy, R2, phi - (Math.PI - beta), phi + (Math.PI - beta), true);
+    ctx.closePath();
+    ctx.fillStyle = '#f7f3e0';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // ---------- Отрисовка: холмы и ёлочки ----------
   function hillLayer(factor, span, hills, color, yBase) {
     ctx.fillStyle = color;
     for (let i = 0; i < hills.length; i++) {
@@ -320,82 +406,254 @@
   }
 
   function drawHills() {
-    hillLayer(0.16, HILL_FAR_SPAN, HILLS_FAR, '#b6d9b8', GROUND_Y + 6);
-    hillLayer(0.34, HILL_NEAR_SPAN, HILLS_NEAR, '#96c79b', GROUND_Y + 6);
+    hillLayer(0.16, HILL_FAR_SPAN, HILLS_FAR, '#1b2f55', GROUND_Y + 6);
+    hillLayer(0.34, HILL_NEAR_SPAN, HILLS_NEAR, '#25406c', GROUND_Y + 6);
   }
 
+  /** Ёлка: ствол + три заснеженных яруса, при желании — огоньки. */
+  function drawFir(x, baseY, h, dark, snow, lights) {
+    const w = h * 0.62;
+    const yOf = (t) => baseY - h + h * t;
+
+    // ствол
+    ctx.fillStyle = dark;
+    ctx.fillRect(x - Math.max(1.5, h * 0.03), baseY - h * 0.16, Math.max(3, h * 0.06), h * 0.16);
+
+    const tiers = [
+      { top: 0.00, bot: 0.44, half: 0.26 },
+      { top: 0.28, bot: 0.70, half: 0.35 },
+      { top: 0.54, bot: 0.92, half: 0.44 },
+    ];
+    for (let i = 0; i < tiers.length; i++) {
+      const t = tiers[i];
+      const yTop = yOf(t.top);
+      const yBot = yOf(t.bot);
+      const half = w * t.half;
+      // толщина снежного края: пропорциональна высоте яруса, но в узких пределах
+      const rim = clamp((yBot - yTop) * 0.05, 1.2, 4.2);
+
+      // хвоя яруса
+      ctx.beginPath();
+      ctx.moveTo(x, yTop);
+      ctx.lineTo(x + half, yBot);
+      ctx.lineTo(x - half, yBot);
+      ctx.closePath();
+      ctx.fillStyle = dark;
+      ctx.fill();
+
+      // снег по краям: обводка того же контура, обрезанная им же, —
+      // получается равномерная белая кайма по склонам и основанию
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x, yTop);
+      ctx.lineTo(x + half, yBot);
+      ctx.lineTo(x - half, yBot);
+      ctx.closePath();
+      ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(x, yTop);
+      ctx.lineTo(x + half, yBot);
+      ctx.lineTo(x - half, yBot);
+      ctx.closePath();
+      ctx.strokeStyle = snow;
+      ctx.lineWidth = rim * 2;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // огоньки на части ближних ёлок
+    if (lights) {
+      const spots = [[0.34, 0.26], [-0.30, 0.50], [0.22, 0.66], [-0.14, 0.80]];
+      for (let i = 0; i < spots.length; i++) {
+        const px = x + w * spots[i][0] * 0.85;
+        const py = yOf(spots[i][1]);
+        ctx.beginPath();
+        ctx.arc(px, py, 2, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffd583';
+        ctx.fill();
+      }
+    }
+  }
+
+  function drawFirLayer(factor, span, firs, baseH, dark, snow) {
+    for (let i = 0; i < firs.length; i++) {
+      const f = firs[i];
+      let x = f.x - game.dist * factor;
+      x = ((x % span) + span) % span;
+      for (let k = 0; k < 2; k++) {
+        const cx = x + k * span;
+        if (cx < -100 || cx > W + 100) continue;
+        drawFir(cx, GROUND_Y + 6, baseH * f.s, dark, snow, f.lights);
+      }
+    }
+  }
+
+  function drawFirs() {
+    drawFirLayer(0.14, FIR_FAR_SPAN, FIRS_FAR, 104, '#12273a', '#b9cee4');
+    drawFirLayer(0.32, FIR_NEAR_SPAN, FIRS_NEAR, 146, '#0b1d2a', '#d7e6f7');
+  }
+
+  // ---------- Отрисовка: снег ----------
   function drawGround() {
-    // песок
-    ctx.fillStyle = '#e0c98f';
+    const g = ctx.createLinearGradient(0, GROUND_Y, 0, H);
+    g.addColorStop(0, '#c6d8f0');
+    g.addColorStop(1, '#8ba6ca');
+    ctx.fillStyle = g;
     ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
-    // кромка земли
-    ctx.fillStyle = '#c2a066';
-    ctx.fillRect(0, GROUND_Y, W, 4);
-    // травинки/камушки, бегущие вместе с миром
-    ctx.fillStyle = 'rgba(150, 120, 70, 0.45)';
+
+    // освещённая кромка снега
+    ctx.fillStyle = '#e8f2ff';
+    ctx.fillRect(0, GROUND_Y, W, 3);
+
+    // снежные бугорки, бегущие вместе с миром
+    ctx.fillStyle = 'rgba(108, 140, 186, 0.35)';
     for (let i = 0; i < MARKS.length; i++) {
       const m = MARKS[i];
       let x = m.x - game.dist;
       x = ((x % MARK_SPAN) + MARK_SPAN) % MARK_SPAN;
       for (let k = 0; k < 2; k++) {
         const cx = x - k * MARK_SPAN;
-        if (cx > -40 && cx < W + 40) ctx.fillRect(cx, GROUND_Y + 14 + m.y, m.w, 2.5);
+        if (cx < -40 || cx > W + 40) continue;
+        ctx.beginPath();
+        ctx.ellipse(cx, GROUND_Y + 12 + m.y, m.w * 0.5, 2.2, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
+
+    // блёстки на снегу
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < GLITTER.length; i++) {
+      const s = GLITTER[i];
+      let x = s.x - game.dist;
+      x = ((x % MARK_SPAN) + MARK_SPAN) % MARK_SPAN;
+      for (let k = 0; k < 2; k++) {
+        const cx = x - k * MARK_SPAN;
+        if (cx < -10 || cx > W + 10) continue;
+        const tw = 0.15 + 0.85 * Math.abs(Math.sin(game.time * s.sp + s.ph));
+        ctx.globalAlpha = tw * 0.9;
+        ctx.beginPath();
+        ctx.arc(cx, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
   }
 
-  function drawCactus(o) {
-    const base = GROUND_Y;
-    // куст из трёх «колонн» разной высоты — заполняет хитбокс целиком
-    const cols = [
-      { dx: 0.00, wf: 0.36, hf: 0.72 },
-      { dx: 0.32, wf: 0.38, hf: 1.00 },
-      { dx: 0.68, wf: 0.32, hf: 0.62 },
-    ];
-    ctx.fillStyle = '#2f9059';
-    for (let i = 0; i < cols.length; i++) {
-      const c = cols[i];
-      const w = o.w * c.wf;
-      const hh = o.h * c.hf;
-      rr(ctx, o.x + o.w * c.dx, base - hh, w, hh, w * 0.45);
+  function drawSnow() {
+    ctx.fillStyle = '#ffffff';
+    for (let i = 0; i < SNOW.length; i++) {
+      const f = SNOW[i];
+      ctx.globalAlpha = f.a;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       ctx.fill();
     }
-    // связка между колоннами
-    rr(ctx, o.x + o.w * 0.16, base - o.h * 0.5, o.w * 0.68, Math.max(6, o.w * 0.22), o.w * 0.1);
-    ctx.fill();
-    // светлые продольные полоски
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    for (let i = 0; i < cols.length; i++) {
-      const c = cols[i];
-      const w = o.w * c.wf;
-      ctx.fillRect(o.x + o.w * c.dx + w * 0.28, base - o.h * c.hf + w * 0.5, Math.max(2, w * 0.16), o.h * c.hf - w * 0.9);
-    }
+    ctx.globalAlpha = 1;
   }
 
-  function drawRock(o) {
-    const base = GROUND_Y;
+  // ---------- Отрисовка: препятствия ----------
+  /** Льдышка: скальный осколок с гранями, бликом и снежной подушкой у основания. */
+  function drawIce(o) {
     const x = o.x;
-    const h = o.h;
     const w = o.w;
+    const h = o.h;
+    const base = GROUND_Y;
+
     ctx.beginPath();
     ctx.moveTo(x, base);
-    ctx.lineTo(x + w * 0.1, base - h * 0.62);
-    ctx.lineTo(x + w * 0.44, base - h);
-    ctx.lineTo(x + w * 0.78, base - h * 0.76);
+    ctx.lineTo(x + w * 0.06, base - h * 0.55);
+    ctx.lineTo(x + w * 0.38, base - h);
+    ctx.lineTo(x + w * 0.68, base - h * 0.72);
+    ctx.lineTo(x + w * 0.84, base - h * 0.34);
     ctx.lineTo(x + w, base);
     ctx.closePath();
-    ctx.fillStyle = '#9a9aa3';
+
+    const g = ctx.createLinearGradient(x, base - h, x + w, base);
+    g.addColorStop(0, '#d3f4ff');
+    g.addColorStop(0.5, '#8fd4f2');
+    g.addColorStop(1, '#3f8fb8');
+    ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = '#6a6a75';
+    ctx.strokeStyle = '#2c6d90';
     ctx.lineWidth = 2;
     ctx.stroke();
-    // блик
+
+    // внутренняя грань
     ctx.beginPath();
-    ctx.moveTo(x + w * 0.3, base - h * 0.72);
-    ctx.lineTo(x + w * 0.45, base - h * 0.94);
-    ctx.lineTo(x + w * 0.6, base - h * 0.7);
+    ctx.moveTo(x + w * 0.38, base - h);
+    ctx.lineTo(x + w * 0.36, base - h * 0.28);
+    ctx.lineTo(x + w * 0.84, base - h * 0.34);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // блик на левой грани
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.33, base - h * 0.85);
+    ctx.lineTo(x + w * 0.18, base - h * 0.52);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // снежная подушка у основания
+    ctx.beginPath();
+    ctx.ellipse(x + w * 0.5, base, w * 0.66, 5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#eef6ff';
+    ctx.fill();
+  }
+
+  /** Сугроб: пологий снежный холмик со светлой шапкой и теневым скатом. */
+  function drawDrift(o) {
+    const x = o.x;
+    const w = o.w;
+    const h = o.h;
+    const base = GROUND_Y;
+
+    ctx.beginPath();
+    ctx.moveTo(x, base);
+    ctx.bezierCurveTo(
+      x + w * 0.06, base - h * 0.95,
+      x + w * 0.42, base - h * 1.06,
+      x + w * 0.62, base - h * 0.62
+    );
+    ctx.bezierCurveTo(
+      x + w * 0.76, base - h * 0.34,
+      x + w * 0.92, base - h * 0.22,
+      x + w, base
+    );
     ctx.closePath();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+
+    const g = ctx.createLinearGradient(x, base - h, x + w * 0.35, base);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(0.55, '#e4effc');
+    g.addColorStop(1, '#b3c9e5');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(112, 144, 186, 0.6)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // теневой скат
+    ctx.beginPath();
+    ctx.moveTo(x + w * 0.62, base - h * 0.62);
+    ctx.bezierCurveTo(
+      x + w * 0.76, base - h * 0.34,
+      x + w * 0.92, base - h * 0.22,
+      x + w, base
+    );
+    ctx.lineTo(x + w * 0.74, base);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(126, 158, 200, 0.3)';
+    ctx.fill();
+
+    // блёстки
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.beginPath();
+    ctx.arc(x + w * 0.3, base - h * 0.62, 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + w * 0.46, base - h * 0.78, 1.6, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -403,122 +661,179 @@
     for (let i = 0; i < game.obstacles.length; i++) {
       const o = game.obstacles[i];
       if (o.x > W + 60 || o.x + o.w < -60) continue;
-      if (o.type === 'rock') drawRock(o);
-      else drawCactus(o);
+      if (o.type === 'ice') drawIce(o);
+      else drawDrift(o);
     }
   }
 
+  // ---------- Отрисовка: козлёнок ----------
   function drawShadow() {
-    // тень остаётся на земле и сжимается по мере подъёма черепашки
+    // тень остаётся на земле и сжимается по мере подъёма козлёнка
     const k = 1 - Math.min(game.player.h / 220, 0.55);
     ctx.beginPath();
     ctx.ellipse(PLAYER_X, GROUND_Y + 7, 26 * k, 6 * k, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(90, 70, 40, 0.2)';
+    ctx.fillStyle = 'rgba(40, 62, 100, 0.28)';
     ctx.fill();
   }
 
-  function drawLeg(lx, swing) {
+  /** Нога козлёнка: светлая штанина и тёмное копытце (низ — на y = 0). */
+  function drawGoatLeg(lx, swing, w, h) {
     const lift = Math.max(0, swing) * 5;
     const dx = swing * 3;
-    ctx.fillStyle = '#3d7f48';
-    rr(ctx, lx + dx, -12 - lift, 9, 12, 4);
+    const x = lx + dx;
+    const yTop = -h - lift;
+
+    ctx.fillStyle = '#eef3fb';
+    rr(ctx, x, yTop, w, h, w * 0.45);
+    ctx.fill();
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // копытце
+    ctx.fillStyle = '#3d3844';
+    rr(ctx, x - 0.5, yTop + h - 4.5, w + 1, 4.5, 2);
     ctx.fill();
   }
 
   /**
-   * Черепашка. Начало координат — точка на земле под центром панциря.
-   * phase — фаза бега, running — анимировать ли лапы.
+   * Козлёнок. Начало координат — точка на снегу под корпусом.
+   * phase — фаза бега, running — анимировать ли ноги (в прыжке они поджаты).
    */
-  function drawTurtle(x, feet, phase, running) {
+  function drawGoat(x, feet, phase, running) {
     const swing = running ? Math.sin(phase) : 0;
 
     ctx.save();
     ctx.translate(x, feet);
 
-    // лапы: задняя и передняя в противофазе
-    drawLeg(-16, swing);
-    drawLeg(5, -swing);
-
-    // хвост
+    // хвостик-торчок
     ctx.beginPath();
-    ctx.moveTo(-22, -27);
-    ctx.lineTo(-30, -23);
-    ctx.lineTo(-22, -20);
+    ctx.moveTo(-19, -32);
+    ctx.lineTo(-28, -38);
+    ctx.lineTo(-23, -28);
     ctx.closePath();
-    ctx.fillStyle = '#4f9e52';
+    ctx.fillStyle = '#f2f6fd';
     ctx.fill();
-    ctx.strokeStyle = '#2f6b38';
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // ноги: задняя и передняя в противофазе, в прыжке поджаты
+    const legH = running ? 16 : 11;
+    const tuck = running ? 0 : 6;
+    ctx.save();
+    ctx.translate(0, -tuck);
+    drawGoatLeg(-15, swing, 7, legH);
+    drawGoatLeg(6, -swing, 7, legH);
+    ctx.restore();
+
+    // корпус
+    ctx.beginPath();
+    ctx.ellipse(-2, -27, 21, 12.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#f5f8fe';
+    ctx.fill();
+    ctx.strokeStyle = '#b3c2d8';
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // шея (толстая линия под головой)
-    ctx.beginPath();
-    ctx.moveTo(14, -30);
-    ctx.lineTo(22, -33);
-    ctx.strokeStyle = '#4f9e52';
-    ctx.lineWidth = 11;
-    ctx.lineCap = 'round';
-    ctx.stroke();
-
-    // панцирь
-    ctx.beginPath();
-    ctx.ellipse(0, -26, 24, 16, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#4f9e52';
-    ctx.fill();
-
-    // брюшной щиток и пятна — внутри контура панциря
+    // прохладная тень на брюхе — объём
     ctx.save();
     ctx.beginPath();
-    ctx.ellipse(0, -26, 24, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(-2, -27, 21, 12.5, 0, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = '#e2ce93';
-    ctx.fillRect(-24, -16, 48, 10);
-    ctx.fillStyle = '#33773c';
-    const spots = [
-      [-12, -31, 6, 4.5],
-      [2, -35, 5.5, 4],
-      [12, -29, 5, 4],
-      [-2, -24, 5, 3.5],
-    ];
-    for (let i = 0; i < spots.length; i++) {
-      const s = spots[i];
-      ctx.beginPath();
-      ctx.ellipse(s[0], s[1], s[2], s[3], 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.fillStyle = 'rgba(150, 176, 212, 0.4)';
+    ctx.fillRect(-24, -19, 44, 11);
     ctx.restore();
 
+    // рожки
+    ctx.strokeStyle = '#c9b592';
+    ctx.lineWidth = 3.4;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.ellipse(0, -26, 24, 16, 0, 0, Math.PI * 2);
-    ctx.strokeStyle = '#2f6b38';
-    ctx.lineWidth = 3;
+    ctx.moveTo(19, -44);
+    ctx.quadraticCurveTo(14, -51, 7, -50);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(23, -43);
+    ctx.quadraticCurveTo(20, -53, 13, -54);
     ctx.stroke();
 
-    // голова
+    // ушко
+    ctx.save();
+    ctx.translate(15, -41);
+    ctx.rotate(-0.55);
     ctx.beginPath();
-    ctx.ellipse(26, -35, 10, 8.5, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#4f9e52';
+    ctx.ellipse(0, 0, 6.5, 3.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#eef3fb';
     ctx.fill();
-    ctx.strokeStyle = '#2f6b38';
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.restore();
+
+    // голова и мордочка
+    ctx.beginPath();
+    ctx.ellipse(21, -37, 11, 9.5, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#f5f8fe';
+    ctx.fill();
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(29, -34, 6, 4.8, 0, 0, Math.PI * 2);
+    ctx.fillStyle = '#e6eef9';
+    ctx.fill();
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // ноздря
+    ctx.beginPath();
+    ctx.arc(31.5, -34.5, 1.1, 0, Math.PI * 2);
+    ctx.fillStyle = '#6b7686';
+    ctx.fill();
+
+    // бородка
+    ctx.beginPath();
+    ctx.moveTo(26, -30);
+    ctx.lineTo(24, -23);
+    ctx.lineTo(20, -29);
+    ctx.closePath();
+    ctx.fillStyle = '#eef3fb';
+    ctx.fill();
+    ctx.strokeStyle = '#b3c2d8';
+    ctx.lineWidth = 1.6;
     ctx.stroke();
 
     // глаз
     ctx.beginPath();
-    ctx.arc(29.5, -38, 3.2, 0, Math.PI * 2);
+    ctx.arc(25, -40, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = '#2a3242';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(25.8, -40.9, 0.9, 0, Math.PI * 2);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
-    ctx.beginPath();
-    ctx.arc(30.5, -38, 1.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#1e2a1f';
-    ctx.fill();
 
-    // улыбка
-    ctx.beginPath();
-    ctx.arc(26, -31, 4.2, 0.2 * Math.PI, 0.8 * Math.PI);
-    ctx.strokeStyle = '#2f6b38';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
+    // шарфик: поясок на шее
+    ctx.save();
+    ctx.translate(12, -36);
+    ctx.rotate(0.42);
+    rr(ctx, -9, -5, 19, 10, 5);
+    ctx.fillStyle = '#d8383f';
+    ctx.fill();
+    ctx.restore();
+
+    // развевающийся конец шарфика
+    const wave = running ? Math.sin(phase * 1.4) * 2.2 : 1.4;
+    ctx.save();
+    ctx.translate(3, -33);
+    ctx.rotate(0.9 + wave * 0.06);
+    rr(ctx, -4, 0, 8, 14, 4);
+    ctx.fillStyle = '#b92c33';
+    ctx.fill();
+    ctx.restore();
 
     ctx.restore();
   }
@@ -527,88 +842,97 @@
     const p = game.player;
     const feet = GROUND_Y - p.h;
     const running = p.onGround && (game.mode === 'playing' || game.mode === 'ready');
-    drawTurtle(PLAYER_X, feet, p.phase, running);
+    drawGoat(PLAYER_X, feet, p.phase, running);
   }
 
+  // ---------- Отрисовка: интерфейс ----------
   function drawHud() {
     ctx.font = 'bold 20px "Segoe UI", system-ui, Arial, sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#2b4a2f';
+    ctx.fillStyle = '#f2f8ff';
     ctx.fillText('Счёт ' + game.score, W - 24, 34);
     ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(43, 74, 47, 0.65)';
+    ctx.fillStyle = 'rgba(214, 232, 255, 0.72)';
     ctx.fillText('Рекорд ' + game.best, 24, 34);
   }
 
   function pulse(now) {
-    return 0.55 + 0.45 * Math.sin(now / 320);
+    return 0.5 + 0.5 * Math.sin(now / 320);
   }
 
   function drawOverlay(now) {
     const cx = W / 2;
 
     if (game.mode === 'ready') {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      ctx.fillStyle = 'rgba(28, 48, 32, 0.85)';
-      ctx.font = 'bold 46px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Черепашка-раннер', cx, 132);
-
-      ctx.fillStyle = 'rgba(36, 62, 41, 0.7)';
-      ctx.font = '20px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Прыгай через кактусы и камни — и не останавливайся', cx, 186);
-
-      ctx.globalAlpha = pulse(now);
-      ctx.fillStyle = '#26472b';
-      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Пробел или клик — начать', cx, 246);
-      ctx.globalAlpha = 1;
-      return;
-    }
-
-    if (game.mode === 'paused') {
-      ctx.fillStyle = 'rgba(16, 26, 18, 0.55)';
-      ctx.fillRect(0, 0, W, H);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#f6fbff';
-      ctx.font = 'bold 44px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillText('Пауза', cx, H / 2 - 22);
-      ctx.font = '20px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillStyle = 'rgba(240, 248, 255, 0.8)';
-      ctx.fillText('P — продолжить', cx, H / 2 + 30);
-      return;
-    }
-
-    if (game.mode === 'gameover') {
-      ctx.fillStyle = 'rgba(16, 26, 18, 0.5)';
-      ctx.fillRect(0, 0, W, H);
-
-      const pw = 460;
-      const ph = 250;
-      rr(ctx, cx - pw / 2, H / 2 - ph / 2 - 10, pw, ph, 18);
-      ctx.fillStyle = 'rgba(24, 38, 27, 0.92)';
+      // подложка, чтобы текст читался на фоне ёлок
+      rr(ctx, cx - 335, 82, 670, 196, 20);
+      ctx.fillStyle = 'rgba(8, 14, 30, 0.62)';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.strokeStyle = 'rgba(190, 214, 255, 0.16)';
       ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      ctx.fillStyle = '#fff6e0';
+      ctx.fillStyle = '#eef6ff';
+      ctx.font = 'bold 46px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Козлёнок-раннер', cx, 128);
+
+      ctx.fillStyle = 'rgba(206, 226, 255, 0.82)';
+      ctx.font = '20px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Прыгай через сугробы и льдышки — и не останавливайся', cx, 182);
+
+      ctx.globalAlpha = pulse(now);
+      ctx.fillStyle = '#cfe6ff';
+      ctx.font = 'bold 24px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Пробел или клик — начать', cx, 242);
+      ctx.globalAlpha = 1;
+      return;
+    }
+
+    if (game.mode === 'paused') {
+      ctx.fillStyle = 'rgba(8, 14, 30, 0.6)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#eef6ff';
+      ctx.font = 'bold 44px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillText('Пауза', cx, H / 2 - 22);
+      ctx.font = '20px "Segoe UI", system-ui, Arial, sans-serif';
+      ctx.fillStyle = 'rgba(214, 232, 255, 0.85)';
+      ctx.fillText('P — продолжить', cx, H / 2 + 30);
+      return;
+    }
+
+    if (game.mode === 'gameover') {
+      ctx.fillStyle = 'rgba(8, 14, 30, 0.55)';
+      ctx.fillRect(0, 0, W, H);
+
+      const pw = 460;
+      const ph = 250;
+      rr(ctx, cx - pw / 2, H / 2 - ph / 2 - 10, pw, ph, 18);
+      ctx.fillStyle = 'rgba(16, 28, 54, 0.94)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(190, 214, 255, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      ctx.fillStyle = '#eef6ff';
       ctx.font = 'bold 36px "Segoe UI", system-ui, Arial, sans-serif';
       ctx.fillText('Игра окончена', cx, H / 2 - 66);
 
       ctx.font = 'bold 26px "Segoe UI", system-ui, Arial, sans-serif';
-      ctx.fillStyle = '#bfe3c2';
+      ctx.fillStyle = '#a9d4ff';
       ctx.fillText('Счёт: ' + game.score + '      Рекорд: ' + game.best, cx, H / 2 - 10);
 
       if (game.restartDelay <= 0) {
         ctx.globalAlpha = pulse(now);
-        ctx.fillStyle = '#e8f4ea';
+        ctx.fillStyle = '#e2eefc';
         ctx.font = 'bold 22px "Segoe UI", system-ui, Arial, sans-serif';
         ctx.fillText('Пробел или клик — ещё раз', cx, H / 2 + 56);
         ctx.globalAlpha = 1;
@@ -626,12 +950,13 @@
     }
 
     drawSky();
-    drawClouds();
     drawHills();
+    drawFirs();
     drawGround();
     drawObstacles();
     drawShadow();
     drawPlayer();
+    drawSnow();
 
     ctx.restore();
 
@@ -668,9 +993,12 @@
     jump();
   });
 
-  // Если вкладка ушла в фон — не теряем забег в «прыжке времени», а ставим паузу.
+  // Если вкладка ушла в фон — ставим паузу и на всякий случай сохраняем рекорд.
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden && game.mode === 'playing') game.mode = 'paused';
+    if (document.hidden) {
+      saveBest(game.best);
+      if (game.mode === 'playing') game.mode = 'paused';
+    }
   });
 
   // ---------- Главный цикл: фиксированный шаг физики + плавная отрисовка ----------

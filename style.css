@@ -1,10 +1,10 @@
-/* Черепашка-раннер — только оформление страницы, игра рисуется в canvas */
+/* Козлёнок-раннер — только оформление страницы, игра рисуется в canvas */
 
 :root {
-  --bg: #1d2530;
-  --panel: #28313d;
-  --text: #c9d6e5;
-  --muted: #8a9aad;
+  --bg: #101830;
+  --panel: #1f2c4a;
+  --text: #d7e5fa;
+  --muted: #8fa3c2;
 }
 
 * { box-sizing: border-box; }
@@ -16,7 +16,8 @@ html, body {
 
 body {
   /* фон страницы вокруг игрового поля */
-  background: radial-gradient(circle at 50% 0%, #2c3745 0%, var(--bg) 65%);
+  /* зимняя ночь: тёмно-синий фон вокруг поля */
+  background: radial-gradient(circle at 50% 0%, #25365c 0%, var(--bg) 65%);
   color: var(--text);
   font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   display: flex;
@@ -42,7 +43,7 @@ canvas#game {
   height: auto;
   aspect-ratio: 960 / 400;
   border-radius: 14px;
-  background: #cfe9f8;
+  background: #0a1030; /* цвет ночного неба до первой отрисовки */
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
   /* чтобы тап по полю не скроллил и не масштабировал страницу */
   touch-action: none;
