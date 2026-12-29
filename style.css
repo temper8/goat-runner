@@ -1,0 +1,67 @@
+/* Черепашка-раннер — только оформление страницы, игра рисуется в canvas */
+
+:root {
+  --bg: #1d2530;
+  --panel: #28313d;
+  --text: #c9d6e5;
+  --muted: #8a9aad;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  /* фон страницы вокруг игрового поля */
+  background: radial-gradient(circle at 50% 0%, #2c3745 0%, var(--bg) 65%);
+  color: var(--text);
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wrap {
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+canvas#game {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 960 / 400;
+  border-radius: 14px;
+  background: #cfe9f8;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.06);
+  /* чтобы тап по полю не скроллил и не масштабировал страницу */
+  touch-action: none;
+  cursor: pointer;
+}
+
+.hint {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hint span {
+  background: var(--panel);
+  border-radius: 999px;
+  padding: 6px 14px;
+  white-space: nowrap;
+}
