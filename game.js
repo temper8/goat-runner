@@ -410,73 +410,99 @@
     hillLayer(0.34, HILL_NEAR_SPAN, HILLS_NEAR, '#25406c', GROUND_Y + 6);
   }
 
-  /** Ёлка: ствол + три заснеженных яруса, при желании — огоньки. */
-  function drawFir(x, baseY, h, dark, snow, lights) {
-    const w = h * 0.62;
+  // Палитра ёлок под ночь: тёмная хвоя, холодный снег, приглушённый ствол.
+  // Замечание: у снега b - r < 60 — чтобы снег на ёлках нельзя было принять за льдышку.
+  const FIR_FAR_COLORS = { green: '#1b3548', snow: '#9bb0c6', shade: '#8098b2', trunk: '#2a3a48' };
+  const FIR_NEAR_COLORS = { green: '#12312f', snow: '#c2d8ee', shade: '#9db5cf', trunk: '#43403c' };
+
+  /**
+   * Один ярус ёлки по мотивам референсов (упрощённо, без градиентов):
+   * кончики ветвей опущены, нижняя кромка вогнута, сверху лежит снег —
+   * сплошной шапкой и округлыми «плюшками» по кромке, чуть нависающими за края.
+   */
+  function drawFirTier(x, yTop, yBot, half, col) {
+    const hh = Math.max(2, yBot - yTop);
+
+    // хвоя: два склона и вогнутый подол с опущенными кончиками
+    ctx.beginPath();
+    ctx.moveTo(x, yTop);
+    ctx.quadraticCurveTo(x + half * 0.62, yBot - hh * 0.48, x + half, yBot);
+    ctx.quadraticCurveTo(x + half * 0.46, yBot - hh * 0.20, x, yBot - hh * 0.08);
+    ctx.quadraticCurveTo(x - half * 0.46, yBot - hh * 0.20, x - half, yBot);
+    ctx.quadraticCurveTo(x - half * 0.62, yBot - hh * 0.48, x, yTop);
+    ctx.closePath();
+    ctx.fillStyle = col.green;
+    ctx.fill();
+
+    // геометрия снега: сплошная шапка до уровня edge + веер «плюшек»
+    const edge = yBot - hh * 0.66;
+    const clumps = [
+      [-0.80, 0.09, 0.15],
+      [-0.42, 0.13, 0.17],
+      [-0.02, 0.14, 0.18],
+      [0.38, 0.13, 0.17],
+      [0.80, 0.08, 0.15],
+    ];
+
+    // тень под снегом — тот же веер, чуть ниже
+    ctx.fillStyle = col.shade;
+    for (let i = 0; i < clumps.length; i++) {
+      const c = clumps[i];
+      ctx.beginPath();
+      ctx.arc(x + half * c[0], edge + hh * c[1] + hh * 0.07, half * c[2], 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // сама шапка от вершины до кромки
+    ctx.fillStyle = col.snow;
+    ctx.beginPath();
+    ctx.moveTo(x, yTop - hh * 0.04);
+    ctx.lineTo(x + half * 0.95, edge + hh * 0.05);
+    ctx.lineTo(x - half * 0.95, edge + hh * 0.05);
+    ctx.closePath();
+    ctx.fill();
+
+    // плюшки по кромке
+    for (let i = 0; i < clumps.length; i++) {
+      const c = clumps[i];
+      ctx.beginPath();
+      ctx.arc(x + half * c[0], edge + hh * c[1], half * c[2], 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  /** Ёлка: ствол + три яруса хвои в снегу, на ближних — огоньки. */
+  function drawFir(x, baseY, h, col, lights) {
     const yOf = (t) => baseY - h + h * t;
 
-    // ствол
-    ctx.fillStyle = dark;
-    ctx.fillRect(x - Math.max(1.5, h * 0.03), baseY - h * 0.16, Math.max(3, h * 0.06), h * 0.16);
+    // ствол (нижняя часть уходит под снег земли)
+    const tw = Math.max(3, h * 0.06);
+    ctx.fillStyle = col.trunk;
+    ctx.fillRect(x - tw / 2, yOf(0.82), tw, baseY - yOf(0.82));
 
     const tiers = [
-      { top: 0.00, bot: 0.44, half: 0.26 },
-      { top: 0.28, bot: 0.70, half: 0.35 },
-      { top: 0.54, bot: 0.92, half: 0.44 },
+      { top: 0.00, bot: 0.44, half: 0.135 },
+      { top: 0.26, bot: 0.70, half: 0.190 },
+      { top: 0.52, bot: 0.94, half: 0.245 },
     ];
     for (let i = 0; i < tiers.length; i++) {
       const t = tiers[i];
-      const yTop = yOf(t.top);
-      const yBot = yOf(t.bot);
-      const half = w * t.half;
-      // толщина снежного края: пропорциональна высоте яруса, но в узких пределах
-      const rim = clamp((yBot - yTop) * 0.05, 1.2, 4.2);
-
-      // хвоя яруса
-      ctx.beginPath();
-      ctx.moveTo(x, yTop);
-      ctx.lineTo(x + half, yBot);
-      ctx.lineTo(x - half, yBot);
-      ctx.closePath();
-      ctx.fillStyle = dark;
-      ctx.fill();
-
-      // снег по краям: обводка того же контура, обрезанная им же, —
-      // получается равномерная белая кайма по склонам и основанию
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(x, yTop);
-      ctx.lineTo(x + half, yBot);
-      ctx.lineTo(x - half, yBot);
-      ctx.closePath();
-      ctx.clip();
-      ctx.beginPath();
-      ctx.moveTo(x, yTop);
-      ctx.lineTo(x + half, yBot);
-      ctx.lineTo(x - half, yBot);
-      ctx.closePath();
-      ctx.strokeStyle = snow;
-      ctx.lineWidth = rim * 2;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-      ctx.restore();
+      drawFirTier(x, yOf(t.top), yOf(t.bot), h * t.half, col);
     }
 
-    // огоньки на части ближних ёлок
+    // огоньки на хвое ближних ёлок
     if (lights) {
-      const spots = [[0.34, 0.26], [-0.30, 0.50], [0.22, 0.66], [-0.14, 0.80]];
+      const spots = [[0.06, 0.405], [-0.13, 0.660], [0.10, 0.900]];
       for (let i = 0; i < spots.length; i++) {
-        const px = x + w * spots[i][0] * 0.85;
-        const py = yOf(spots[i][1]);
         ctx.beginPath();
-        ctx.arc(px, py, 2, 0, Math.PI * 2);
+        ctx.arc(x + h * spots[i][0], yOf(spots[i][1]), Math.max(1.6, h * 0.016), 0, Math.PI * 2);
         ctx.fillStyle = '#ffd583';
         ctx.fill();
       }
     }
   }
 
-  function drawFirLayer(factor, span, firs, baseH, dark, snow) {
+  function drawFirLayer(factor, span, firs, baseH, col) {
     for (let i = 0; i < firs.length; i++) {
       const f = firs[i];
       let x = f.x - game.dist * factor;
@@ -484,14 +510,14 @@
       for (let k = 0; k < 2; k++) {
         const cx = x + k * span;
         if (cx < -100 || cx > W + 100) continue;
-        drawFir(cx, GROUND_Y + 6, baseH * f.s, dark, snow, f.lights);
+        drawFir(cx, GROUND_Y + 6, baseH * f.s, col, f.lights);
       }
     }
   }
 
   function drawFirs() {
-    drawFirLayer(0.14, FIR_FAR_SPAN, FIRS_FAR, 104, '#12273a', '#b9cee4');
-    drawFirLayer(0.32, FIR_NEAR_SPAN, FIRS_NEAR, 146, '#0b1d2a', '#d7e6f7');
+    drawFirLayer(0.14, FIR_FAR_SPAN, FIRS_FAR, 104, FIR_FAR_COLORS);
+    drawFirLayer(0.32, FIR_NEAR_SPAN, FIRS_NEAR, 146, FIR_NEAR_COLORS);
   }
 
   // ---------- Отрисовка: снег ----------
